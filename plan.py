@@ -7,115 +7,154 @@ DATA_FILE = "planner_data.json"
 st.title("My Study Planner")
 
 # ---------------------------------------------------------------
-# STAGE 3: PERSISTENCE
-# Save/load subjects to a plain JSON file so they survive closing
-# the tab. This is just plain Python file I/O — nothing Streamlit-
-# specific about load_subjects() or save_subjects() themselves.
+# ENERGY CONFIG
+# Each energy level controls two things: how long a single focus block is,
+# and how long breaks between blocks are.
+# Low energy = shorter blocks with longer breaks;
+# high energy = longer blocks, shorter breaks.
+# ---------------------------------------------------------------
+ENERGY_CONFIG = {
+    "Low":    {"multiplier": 0.65,  "block_len": 25, "break_len": 5},
+    "Medium": {"multiplier": 0.80, "block_len": 60, "break_len": 10},
+    "High":   {"multiplier": 0.95,  "block_len": 90, "break_len": 20},
+}
+
+
+# ---------------------------------------------------------------
+# PERSISTENCE
 # ---------------------------------------------------------------
 def load_subjects():
     try:
         with open(DATA_FILE, "r") as f:
-            return json.load(f)
+            data = json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
-        # First time running, or the file got corrupted/deleted —
-        # either way, start with an empty list instead of crashing.
         return []
+
+    clean = []
+    for s in data:
+        if not isinstance(s, dict):
+            continue
+        if not isinstance(s.get("name"), str):
+            continue
+        if not isinstance(s.get("understanding"), int):
+            continue
+        clean.append(s)
+    return clean
 
 
 def save_subjects():
     with open(DATA_FILE, "w") as f:
-        # NOTE: datetime.date objects can't be saved to JSON directly,
-        # so we store deadlines as plain strings (see below, where we
-        # call .isoformat() before storing).
         json.dump(st.session_state.subjects, f)
 
 
-# Load from disk ONCE per session, same pattern as Stage 1 — after
-# this, st.session_state.subjects persists across every rerun.
 if "subjects" not in st.session_state:
     st.session_state.subjects = load_subjects()
 
+if "plan" not in st.session_state:
+    st.session_state.plan = None
 
 # ---------------------------------------------------------------
-# STAGE 4: PRIORITY LOGIC
-# Plain Python functions — no Streamlit involved. Test these by
-# reading them and predicting the output before you trust them.
+# PRIORITY LOGIC
 # ---------------------------------------------------------------
 def days_until(deadline_str):
-    """deadline_str is a string like '2026-08-01'. Returns how many
-    days from today until that date (negative if it already passed)."""
     deadline_date = datetime.date.fromisoformat(deadline_str)
     return (deadline_date - datetime.date.today()).days
 
 
 def priority_of(subject):
-    """Higher number = schedule this sooner. Combines two things:
-    - urgency: how close the deadline is
-    - need: how far from "solid" the subject currently feels
-    """
     if subject["deadline"]:
         days_left = days_until(subject["deadline"])
-        if days_left <= 0:
-            urgency = 1.0          # overdue or due today = max urgency
-        else:
-            urgency = max(0.1, min(1.0, 1 / (days_left + 1)))
+        urgency = 1.0 if days_left <= 0 else max(0.1, min(1.0, 1 / (days_left + 1)))
     else:
-        urgency = 0.15             # no deadline = low, steady urgency
-
-    need = (6 - subject["understanding"]) / 5   # lower understanding = higher need
-
+        urgency = 0.15
+    need = (6 - subject["understanding"]) / 5
     return 0.6 * urgency + 0.4 * need
 
 
+
+def build_plan(subjects, energy_label, minutes_available):
+    cfg = ENERGY_CONFIG[energy_label]
+    capacity = round(minutes_available * cfg["multiplier"])
+
+    # Work on a COPY of each subject with a "remaining" field we can
+    # shrink as we hand out time — we don't want to touch the real
+    # subject dicts in session_state while building a plan.
+    pool = [dict(s, remaining=90) for s in subjects]  # 90 = placeholder total minutes needed per subject for now
+    ranked = sorted(pool, key=priority_of, reverse=True)
+
+    blocks = []
+    used = 0
+    safety = 0
+    while used < capacity and ranked and safety < 200:
+        safety += 1
+        s = ranked[0]
+        length = min(cfg["block_len"], s["remaining"], capacity - used)
+        if length < 5:
+            ranked.pop(0)
+            continue
+        blocks.append({"subject": s["name"], "minutes": length})
+        used += length
+        s["remaining"] -= length
+        if s["remaining"] <= 0:
+            ranked.pop(0)
+        # add a break after each study block, if there's room
+        if used < capacity:
+            brk = min(cfg["break_len"], capacity - used)
+            if brk >= 3:
+                blocks.append({"subject": "Break", "minutes": brk})
+                used += brk
+
+    return capacity, blocks
+
+
 # ---------------------------------------------------------------
-# UI — same shape as Stage 1, just calling save_subjects() any
-# time the data actually changes (add or remove).
+# SUBJECTS
 # ---------------------------------------------------------------
 st.subheader("Add a subject")
 
 name = st.text_input("Subject or task name")
 deadline = st.date_input("Deadline", min_value=datetime.date.today())
-understanding = st.slider("How solid do you feel on this? (1=shaky, 5=solid)", 1, 5, 3)
-importance = st.slider("How important is it? (1=low stakes, 5=high stakes)", 1, 5, 3)
-difficulty = st.slider("How difficult is the material? (1=easy, 5=hard)", 1, 5, 3)
+understanding = st.slider("How well do you understand this? (1=not much, 5=very well)", 1, 5, 3)
 
 if st.button("Add subject"):
     if name.strip() == "":
         st.warning("Give it a name first.")
     else:
-        # A dictionary is just a labeled bundle of info about
-        # one subject. We build one and add it to our list.
-        new_subject = {
+        st.session_state.subjects.append({
             "name": name,
-            "deadline": deadline,
+            "deadline": deadline.isoformat(),
             "understanding": understanding,
-            "importance": importance,
-            "difficulty": difficulty,
-        }
-        st.session_state.subjects.append(new_subject)
+        })
+        save_subjects()
         st.success(f"Added {name}!")
         st.rerun()
 
-st.subheader("Your subjects, sorted by priority")
+if st.session_state.subjects:
+    st.write("Current subjects: " + ", ".join(s["name"] for s in st.session_state.subjects))
 
-if len(st.session_state.subjects) == 0:
-    st.write("Nothing added yet.")
-else:
-    # sorted() with key=priority_of and reverse=True puts the
-    # highest-priority subject first, without changing the
-    # original list's order in session_state.
-    ranked = sorted(st.session_state.subjects, key=priority_of, reverse=True)
+# ---------------------------------------------------------------
+# UI: ENERGY CHECK-IN
+# ---------------------------------------------------------------
+st.subheader("How energetic do you feel?")
 
-    for i, subject in enumerate(ranked):
-        days_left = days_until(subject["deadline"])
-        score = priority_of(subject)
-        st.write(
-            f"**{i + 1}. {subject['name']}** — due in {days_left} days "
-            f"| understanding: {subject['understanding']}/5 "
-            f"| priority score: {score:.2f}"
-        )
+energy = st.radio("Energy level", ["Low", "Medium", "High"], index=1, horizontal=True)
+minutes = st.number_input("Minutes free right now", min_value=10, step=5, value=60)
 
-    if st.button("Remove all (start over)"):
-        st.session_state.subjects = []
-        save_subjects()
+if st.button("Generate plan", type="primary", disabled=not st.session_state.subjects):
+    capacity, blocks = build_plan(st.session_state.subjects, energy, minutes)
+    st.session_state.plan = {"capacity": capacity, "blocks": blocks}
+
+# ---------------------------------------------------------------
+# UI: SHOW THE PLAN
+# ---------------------------------------------------------------
+if st.session_state.plan:
+    st.subheader("Your plan")
+    st.caption(f"Usable capacity today: {st.session_state.plan['capacity']} min")
+    for b in st.session_state.plan["blocks"]:
+        if b["subject"] == "Break":
+            st.write(f"☕ Break · {b['minutes']} min")
+        else:
+            st.write(f"📘 {b['subject']} · {b['minutes']} min")
+    if st.button("Clear plan"):
+        st.session_state.plan = None
         st.rerun()
