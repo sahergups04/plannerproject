@@ -1,6 +1,6 @@
 import streamlit as st
 import json
-import random
+from random import choices
 import string
 from datetime import date, timedelta
 
@@ -16,7 +16,7 @@ ENERGY_CONFIG = {
 
 
 def uid():
-    return "".join(random.choices(string.ascii_lowercase + string.digits, k=8))
+    return "".join(choices(string.ascii_lowercase + string.digits, k=8))
 
 
 # ---------------------------------------------------------------
@@ -27,7 +27,7 @@ def uid():
 def load_subjects():
     try:
         with open(DATA_FILE, "r") as f:
-            return json.load(f).get("subjects", [])
+            return json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
         return []
 
@@ -51,7 +51,7 @@ def priority_of(subject):
         urgency = 1.0 if days_left <= 0 else max(0.1, min(1.0, 1 / (days_left + 0.6)))
     else:
         urgency = 0.15
-    need = (6 - subject["understanding"]) / 5
+    need = int((6 - subject["understanding"]) / 5)
     return 0.35 * urgency + 0.35 * (subject["importance"] / 5) + 0.30 * need
 
 

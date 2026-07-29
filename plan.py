@@ -152,9 +152,11 @@ if st.session_state.plan:
     st.caption(f"Usable capacity today: {st.session_state.plan['capacity']} min")
     for b in st.session_state.plan["blocks"]:
         if b["subject"] == "Break":
-            st.write(f"☕ Break · {b['minutes']} min")
+            st.markdown(f"<p style='font-size:18px'>☕ Break · {b['minutes']} min</p>", unsafe_allow_html=True)
         else:
-            st.write(f"📘 {b['subject']} · {b['minutes']} min")
+            st.markdown(f"<p style='font-size:22px'>📘 {b['subject']} · {b['minutes']} min</p>", unsafe_allow_html=True)
     if st.button("Clear plan"):
         st.session_state.plan = None
+        st.session_state.subjects = []
+        st.session_state.plan = []
         st.rerun()
