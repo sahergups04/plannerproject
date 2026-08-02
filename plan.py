@@ -5,7 +5,7 @@ import datetime
 DATA_FILE = "planner_data.json"
 
 st.title("My Study Planner")
-
+st.caption("Add subjects, set your energy and free time for the day, then generate a plan.")
 # ---------------------------------------------------------------
 # ENERGY CONFIG
 # Each energy level controls two things: how long a single focus block is,
@@ -16,7 +16,7 @@ st.title("My Study Planner")
 ENERGY_CONFIG = {
     "Low":    {"multiplier": 0.65,  "block_len": 25, "break_len": 5},
     "Medium": {"multiplier": 0.80, "block_len": 60, "break_len": 10},
-    "High":   {"multiplier": 0.95,  "block_len": 90, "break_len": 20},
+    "High":   {"multiplier": 0.99,  "block_len": 90, "break_len": 20},
 }
 
 
@@ -115,6 +115,7 @@ st.subheader("Add a subject")
 name = st.text_input("Subject or task name")
 deadline = st.date_input("Deadline", min_value=datetime.date.today())
 understanding = st.slider("How well do you understand this? (1=not much, 5=very well)", 1, 5, 3)
+workload_minutes = st.number_input("Estimated minutes to finish this", min_value=10, step=10, value=60)
 
 if st.button("Add subject"):
     if name.strip() == "":
@@ -124,6 +125,7 @@ if st.button("Add subject"):
             "name": name,
             "deadline": deadline.isoformat(),
             "understanding": understanding,
+            "workload_minutes": workload_minutes,
         })
         save_subjects()
         st.success(f"Added {name}!")
