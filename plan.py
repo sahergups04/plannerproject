@@ -2,7 +2,18 @@ import streamlit as st
 import json
 import datetime
 
-DATA_FILE = "planner_data.json"
+# --- NEW: ask who's using the app before anything else runs ---
+if "username" not in st.session_state:
+    st.session_state.username = None
+
+if st.session_state.username is None:
+    st.title("My Study Planner")
+    entered_name = st.text_input("Enter your name to load your planner")
+    if st.button("Continue") and entered_name.strip():
+        st.session_state.username = entered_name.strip().lower()
+        st.rerun()
+    st.stop()  # nothing below this runs until a name is entered
+DATA_FILE = f"planner_data_{st.session_state.username}.json"   # <- CHANGED from a fixed string
 
 st.title("My Study Planner")
 st.caption("Add subjects, set your energy and free time for the day, then generate a plan.")
@@ -47,8 +58,9 @@ def save_subjects():
         json.dump(st.session_state.subjects, f)
 
 
-if "subjects" not in st.session_state:
+if "subjects" not in st.session_state or st.session_state.get("loaded_for") != st.session_state.username:
     st.session_state.subjects = load_subjects()
+    st.session_state.loaded_for = st.session_state.username
 
 if "plan" not in st.session_state:
     st.session_state.plan = None
